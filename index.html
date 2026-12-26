@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#071b35"><title>Optimum Snow Run</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071b35;font-family:Inter,system-ui,Arial;color:#fff;touch-action:none}
+#game{display:block;width:100%;height:100%;background:#b9e3ff}
+.hud{position:fixed;inset:0;pointer-events:none;padding:16px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.brand{font-weight:900;letter-spacing:.12em;font-size:clamp(13px,2.4vw,20px);text-shadow:0 2px 8px #123}.brand span{color:#76e5ff}.stats{display:flex;gap:8px}.pill{background:#071b35cc;border:1px solid #ffffff55;border-radius:14px;padding:8px 12px;font-size:12px;font-weight:800;backdrop-filter:blur(8px)}
+.bottom{display:flex;justify-content:space-between;align-items:end}.hint{font-size:12px;color:#17334a;background:#ffffffa8;padding:8px 11px;border-radius:12px;font-weight:700}
+.credit{font-size:11px;letter-spacing:.08em;font-weight:900;color:#fff;text-shadow:0 2px 6px #001a35;text-align:right}
+.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#06172c88;padding:20px}
+.panel{width:min(92vw,430px);background:linear-gradient(160deg,#12375aee,#06172cf2);border:1px solid #8be6ff66;border-radius:24px;padding:28px;text-align:center;box-shadow:0 20px 70px #00101f99}
+.panel h1{margin:0 0 8px;font-size:clamp(28px,7vw,42px);letter-spacing:.04em}.panel h1 em{font-style:normal;color:#72e5ff}.panel p{line-height:1.5;color:#d4e9f6;font-size:14px}
+button{border:0;border-radius:14px;background:linear-gradient(135deg,#79efff,#25a8df);color:#06233a;font-weight:950;font-size:16px;padding:14px 26px;cursor:pointer;box-shadow:0 7px 0 #0874a2;margin-top:10px}
+.small{font-size:11px;color:#9fc5da;margin-top:14px}
+#mobileControls{position:fixed;bottom:76px;left:0;right:0;display:none;justify-content:space-between;padding:0 22px;pointer-events:none}
+.ctrl{pointer-events:auto;width:66px;height:58px;border-radius:18px;background:#071b35aa;border:1px solid #ffffff66;color:white;font-size:24px;font-weight:900;backdrop-filter:blur(6px)}
+@media(max-width:700px){#mobileControls{display:flex}.hint{max-width:65%;font-size:10px}.credit{font-size:9px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="top"><div class="brand">OPTIMUM <span>SNOW RUN</span></div><div class="stats"><div class="pill">SCORE <b id="score">0</b></div><div class="pill">BEST <b id="best">0</b></div></div></div>
+ <div class="bottom"><div class="hint">← → Move · Space / ↑ Jump · Dodge obstacles</div><div class="credit">MADE BY PIXELREY</div></div>
+</div>
+<div id="mobileControls"><button class="ctrl" id="left">◀</button><button class="ctrl" id="jump">▲</button><button class="ctrl" id="right">▶</button></div>
+<div class="overlay" id="start">
+ <div class="panel"><h1>OPTIMUM<br><em>SNOW RUN</em></h1><p>Ride through the frozen valley. Dodge snow barriers, rocks and trucks. Grab the glowing Optimum tokens and beat your best score.</p><button id="startBtn">START RIDE</button><div class="small">A browser game by PixelRey · No download needed</div></div>
+</div>
+<div class="overlay" id="over" style="display:none">
+ <div class="panel"><h1>RIDE <em>OVER</em></h1><p>Your score: <b id="finalScore">0</b></p><button id="again">RIDE AGAIN</button><div class="small">MADE BY PIXELREY</div></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr,playing=false,last=0,score=0,best=+(localStorage.optimumSnowBest||0),speed=0.34,playerX=0,jump=0,jumpV=0,objects=[],spawn=0,track=0,shake=0;
+const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best');
+bestEl.textContent=best;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const rand=(a,b)=>a+Math.random()*(b-a);
+function project(x,z){let p=1-z;let y=H*.40+p*p*H*.70;let half=W*(.035+p*.48);return {x:W/2+x*half,y,half,p,scale:.12+p*1.5}}
+function spawnObj(){let lane=[-.62,0,.62][Math.floor(Math.random()*3)];let type=Math.random()<.23?'token':Math.random()<.52?'rock':'barrier';objects.push({x:lane,z:1,type,hit:false})}
+function rounded(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ let sky=ctx.createLinearGradient(0,0,0,H*.65);sky.addColorStop(0,'#6bb8ef');sky.addColorStop(1,'#eaf8ff');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // distant snowy mountains
+ for(let i=0;i<9;i++){let x=i*W/7-W*.1;ctx.fillStyle=i%2?'#c7e2f3':'#e9f6ff';ctx.beginPath();ctx.moveTo(x,H*.46);ctx.lineTo(x+W*.09,H*(.18+((i*17)%5)*.025));ctx.lineTo(x+W*.2,H*.46);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(x+W*.09,H*(.18+((i*17)%5)*.025));ctx.lineTo(x+W*.12,H*.32);ctx.lineTo(x+W*.07,H*.29);ctx.fill()}
+ // snow ground
+ ctx.fillStyle='#f7fcff';ctx.fillRect(0,H*.42,W,H*.58);
+ // track trapezoid
+ let topW=W*.06,bottomW=W*.48;ctx.fillStyle='#d8edfa';ctx.beginPath();ctx.moveTo(W/2-topW,H*.42);ctx.lineTo(W/2+topW,H*.42);ctx.lineTo(W/2+bottomW,H);ctx.lineTo(W/2-bottomW,H);ctx.closePath();ctx.fill();
+ // track grooves / dashes
+ for(let i=0;i<18;i++){let z=((i/18+track)%1);let p=1-z;let y=H*.42+p*p*H*.70;let hw=W*(.035+p*.48);ctx.strokeStyle=i%2?'#c3e0f1':'#edf8ff';ctx.lineWidth=2+p*4;ctx.beginPath();ctx.moveTo(W/2-hw*.78,y);ctx.lineTo(W/2-hw*.72,y+3+p*12);ctx.moveTo(W/2+hw*.78,y);ctx.lineTo(W/2+hw*.72,y+3+p*12);ctx.stroke()}
+ // fences and trees
+ for(let side of [-1,1])for(let i=0;i<8;i++){let z=((i/8+track*.7)%1);let p=1-z;let y=H*.42+p*p*H*.7;let x=W/2+side*(W*(.08+p*.56));let s=.25+p*.9;ctx.fillStyle='#795b42';ctx.fillRect(x-3*s,y-24*s,6*s,26*s);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y-29*s,13*s,0,Math.PI*2);ctx.fill();ctx.fillStyle='#b7d8eb';ctx.beginPath();ctx.arc(x-7*s,y-33*s,9*s,0,Math.PI*2);ctx.fill();if(i%2===0){ctx.strokeStyle='#8a6746';ctx.lineWidth=3*s;ctx.beginPath();ctx.moveTo(x-side*15*s,y-13*s);ctx.lineTo(x+side*15*s,y-13*s);ctx.stroke()}}
+ // distant barn
+ ctx.fillStyle='#24577e';ctx.fillRect(W*.76,H*.30,W*.12,H*.13);ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(W*.73,H*.31);ctx.lineTo(W*.82,H*.23);ctx.lineTo(W*.91,H*.31);ctx.fill();ctx.fillStyle='#163d60';ctx.fillRect(W*.80,H*.35,W*.04,H*.08);
+ // obstacles
+ for(let o of objects){let q=project(o.x,o.z);if(q.p<0)continue;let s=q.scale; if(o.type==='token'){ctx.save();ctx.translate(q.x,q.y-18*s);ctx.rotate(performance.now()/350);ctx.fillStyle='#ffcb42';ctx.strokeStyle='#fff4a5';ctx.lineWidth=3*s;ctx.beginPath();ctx.arc(0,0,10*s,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#8c5b00';ctx.font=`bold ${12*s}px Arial`;ctx.textAlign='center';ctx.fillText('O',0,4*s);ctx.restore()}else if(o.type==='rock'){ctx.fillStyle='#6b8798';ctx.beginPath();ctx.ellipse(q.x,q.y-5*s,17*s,10*s,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#b9d4e2';ctx.beginPath();ctx.ellipse(q.x-5*s,q.y-9*s,6*s,4*s,0,0,Math.PI*2);ctx.fill()}else{rounded(q.x-23*s,q.y-24*s,46*s,25*s,5*s,'#e45d3c');ctx.fillStyle='#fff';ctx.fillRect(q.x-19*s,q.y-20*s,38*s,5*s);ctx.fillStyle='#24455c';ctx.fillRect(q.x-16*s,q.y-4*s,8*s,7*s);ctx.fillRect(q.x+8*s,q.y-4*s,8*s,7*s)}}
+ // player sled
+ let px=W/2+playerX*W*.32,py=H*.83-jump*H*.16;ctx.save();ctx.translate(px,py);ctx.rotate(playerX*.12);ctx.fillStyle='#6b8798';ctx.beginPath();ctx.ellipse(0,12,28,9,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#087fb5';ctx.beginPath();ctx.moveTo(-22,5);ctx.lineTo(-14,-12);ctx.lineTo(13,-14);ctx.lineTo(24,4);ctx.lineTo(0,12);ctx.closePath();ctx.fill();ctx.fillStyle='#0c3454';ctx.beginPath();ctx.ellipse(0,-8,10,12,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#b9f5ff';ctx.fillRect(-7,-12,14,4);ctx.restore();
+}
+function update(dt){if(!playing)return;let step=dt/16.67;speed=Math.min(.62,speed+.000025*dt);track=(track+speed*step)%1;spawn+=dt;if(spawn>Math.max(450,1000-speed*700)){spawn=0;spawnObj()}
+ if(jump>0){jump+=jumpV*step;jumpV-=.0018*step;if(jump<0){jump=0;jumpV=0}}
+ for(let o of objects){o.z-=speed*step*.0014;if(!o.hit&&o.z<.10&&o.z>-.015&&Math.abs(o.x-playerX)<.38){if(o.type==='token'){score+=25;o.hit=true}else if(jump<.22){endGame();return}else{o.hit=true;score+=5}}}
+ objects=objects.filter(o=>o.z>-.08&&!o.hit);score+=dt*.012;scoreEl.textContent=Math.floor(score);
+}
+function loop(t){let dt=Math.min(40,t-last||16);last=t;update(dt);draw();requestAnimationFrame(loop)}
+function endGame(){playing=false;best=Math.max(best,Math.floor(score));localStorage.optimumSnowBest=best;bestEl.textContent=best;document.getElementById('finalScore').textContent=Math.floor(score);document.getElementById('over').style.display='grid'}
+function start(){score=0;speed=.34;playerX=0;jump=0;jumpV=0;objects=[];spawn=0;track=0;scoreEl.textContent='0';playing=true;document.getElementById('start').style.display='none';document.getElementById('over').style.display='none'}
+function move(v){playerX=Math.max(-.9,Math.min(.9,playerX+v*.17))}
+function doJump(){if(playing&&jump===0){jump=.01;jumpV=.045}}
+addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key)){move(-1);e.preventDefault()}if(['ArrowRight','d','D'].includes(e.key)){move(1);e.preventDefault()}if([' ','ArrowUp','w','W'].includes(e.key)){doJump();e.preventDefault()}if(e.key==='Enter'&&!playing)start()});
+document.getElementById('startBtn').onclick=start;document.getElementById('again').onclick=start;
+[['left',()=>move(-1)],['right',()=>move(1)],['jump',doJump]].forEach(([id,fn])=>{let b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();fn()})});
+let touchX=null;canvas.addEventListener('touchstart',e=>{touchX=e.touches[0].clientX},{passive:true});canvas.addEventListener('touchend',e=>{if(touchX===null)return;let dx=e.changedTouches[0].clientX-touchX;if(Math.abs(dx)>18)move(dx>0?1:-1);else doJump();touchX=null},{passive:true});
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
